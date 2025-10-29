@@ -1,0 +1,92 @@
+services:
+  valheim-server:
+    image: lloesche/valheim-server:latest
+    container_name: valheim-server
+    restart: unless-stopped
+    platform: linux/amd64  # Важно для Mac с Apple Silicon
+    ports:
+      - "${GAME_PORT}:2456/udp"  # Game port
+      - "${QUERY_PORT}:2457/udp"  # Query port
+      - "${STEAM_PORT}:2458/udp"  # Steam port
+    environment:
+      # Основные настройки сервера
+      SERVER_NAME: "${SERVER_NAME}"
+      WORLD_NAME: "${WORLD_NAME}"
+      SERVER_PASS: "${SERVER_PASS}"
+      SERVER_PUBLIC: "${SERVER_PUBLIC}"
+      
+      # Настройки модов
+      VALHEIM_PLUS: "${VALHEIM_PLUS}" # Включает ValheimPlus (с интегрированным BepInEx)
+      
+      # Настройки обновлений (консервативные для стабильности)
+      UPDATE_INTERVAL: "${UPDATE_INTERVAL}"  # Проверка обновлений каждые 24 часа
+      UPDATE_ON_STARTUP: "${UPDATE_ON_STARTUP}"  # Отключить обновления при запуске
+      BACKUP_INTERVAL: "${BACKUP_INTERVAL}"   # Бэкап каждые 6 часов
+      BACKUP_RETENTION: "${BACKUP_RETENTION}"     # Хранить 5 последних бэкапов
+      
+      # Настройки Steam API для предотвращения блокировки
+      VALHEIM_PLUS_AUTO_UPDATE: "${VALHEIM_PLUS_AUTO_UPDATE}"
+      RESTART_IF_IDLE: "${RESTART_IF_IDLE}"
+      STEAMCMD_ARGS: "${STEAMCMD_ARGS}"
+      
+      # Производительность
+      SERVER_ARGS: "${SERVER_ARGS}"
+      
+      # Логирование
+      VALHEIM_LOG_FILTER_EMPTY: "${VALHEIM_LOG_FILTER_EMPTY}"
+      VALHEIM_LOG_FILTER_UTF8: "${VALHEIM_LOG_FILTER_UTF8}"
+      
+      # Часовой пояс
+      TZ: "${TZ}"
+      
+    volumes:
+      # Данные сервера (миры, конфиги, логи)
+      - ./data/config:/config
+      - ./data/saves:/opt/valheim/saves
+      - ./data/server:/opt/valheim/server
+      - ./data/logs:/opt/valheim/logs
+      
+      # ValheimPlus конфигурация (при VALHEIM_PLUS=true)
+      # Дополнительные .dll моды можно поместить в plugins
+      - ./data/config/valheimplus:/config/valheimplus
+      
+    cap_add:
+      - SYS_NICE  # Для настройки приоритета процесса
+    
+    # Ограничения ресурсов (настройте под ваш Mac)
+    deploy:
+      resources:
+        limits:
+          memory: ${MEMORY_LIMIT}
+          cpus: '${CPU_LIMIT}'
+        reservations:
+          memory: ${MEMORY_RESERVATION}
+          cpus: '${CPU_RESERVATION}'
+    
+    # Мониторинг здоровья контейнера
+    healthcheck:
+      test: ["CMD", "supervisorctl", "status", "valheim-server"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 120s
+
+  # Опциональный веб-интерфейс для управления
+  valheim-web:
+    image: lloesche/valheim-server-web:latest
+    container_name: valheim-web
+    restart: unless-stopped
+    platform: linux/amd64
+    ports:
+      - "${WEB_PORT}:80"
+    environment:
+      VALHEIM_SERVER_HOST: "valheim-server"
+      VALHEIM_SERVER_PORT: "${GAME_PORT}"
+    depends_on:
+      - valheim-server
+    profiles:
+      - web  # Запускается только с профилем web
+
+networks:
+  default:
+    name: valheim-network
